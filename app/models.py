@@ -1,9 +1,8 @@
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 class AskRequest(BaseModel):
-    repository: str = Field(
-        ..., pattern=r"^[^/\s]+/[^/\s]+$", max_length=200
-    )
+    model_config = ConfigDict(extra="forbid")
+
     question: str = Field(..., min_length=1, max_length=2000)
 
     @field_validator("question")
@@ -15,5 +14,4 @@ class AskRequest(BaseModel):
         return value
 
 class AskResponse(BaseModel):
-    repository: str
     answer: str

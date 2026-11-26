@@ -125,6 +125,13 @@ The RepoPilot agent is initialized with tools:
 
 The agent prompt instructs the model to ground answers strictly in retrieved repository code, use metadata tools for layout questions, and summarize technical implementations clearly.
 
+When a user names only a repository (for example, "How does caching work in
+DocQuery?"), the agent resolves `DocQuery` to its GitHub `owner/repository`
+name only when the configured GitHub user has exactly one accessible exact-name
+match. Otherwise it asks for `owner/repository`; it never falls back to a
+different public repository. Backend middleware binds every repository tool to
+the selected repository for the request.
+
 ### 5. Redis Caching
 Search results are indexed by a SHA-256 key composed of:
 ```text
@@ -142,7 +149,7 @@ Heavy repository synchronization operations run asynchronously:
 ### 7. Guardrails
 - **Execution Limits**: `SearchLimitMiddleware` counts prior search tool calls in the message history. If 2 searches have already run, subsequent search requests are blocked with an instructional `ToolMessage`.
 - **Output Bounding**: Search results exceeding 12,000 characters are safely sliced with a `\n[Result truncated]` marker, preventing LLM token overflow.
-- **Input Validation**: Strict regex validation on repository names (`owner/repo`) and bounded question lengths (1–2000 characters).
+- **Input Validation**: Question-only `/ask` requests are bounded to 1–2000 characters; unrecognized request fields are rejected.
 
 ---
 
@@ -337,15 +344,13 @@ Response:
 curl -X POST http://localhost:8000/ask \
   -H "Content-Type: application/json" \
   -d '{
-    "repository": "selvkarthik/DocQuery",
-    "question": "How does document ingestion process uploaded documents?"
+    "question": "How does document ingestion process uploaded documents in DocQuery?"
   }'
 ```
 
 Example Response:
 ```json
 {
-  "repository": "selvkarthik/DocQuery",
   "answer": "Document ingestion in DocQuery is handled in `rag/ingest.py`. Uploaded files are received by the endpoint, extracted for text, chunked using character splitters, and embedded into pgvector with associated metadata."
 }
 ```

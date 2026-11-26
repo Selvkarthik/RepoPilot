@@ -5,6 +5,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from app.main import app
+from tools.github_tools import get_directory_contents, resolve_repository_name
 
 
 class ApiTests(unittest.TestCase):
@@ -25,18 +26,52 @@ class ApiTests(unittest.TestCase):
         response = self.client.post(
             "/ask",
             json={
-                "repository": "selvkarthik/DocQuery",
-                "question": "How does authentication work?",
+                "question": "How does authentication work in DocQuery?",
             },
         )
 
         self.assertEqual(response.status_code, 200)
         data = response.json()
-        self.assertEqual(data["repository"], "selvkarthik/DocQuery")
         self.assertEqual(data["answer"], "Authentication uses JWT tokens.")
 
-    def test_invalid_repository_format(self):
-        # Missing owner/ separator
+    @patch("tools.github_tools.github")
+    def test_resolve_repository_name_returns_owner_and_repo(self, mock_github):
+        mock_github.get_user.return_value.get_repos.return_value = [
+            SimpleNamespace(name="DocQuery", full_name="selvkarthik/DocQuery"),
+        ]
+
+        result = resolve_repository_name.invoke({"repository_name": "DocQuery"})
+
+        self.assertEqual(result, "selvkarthik/DocQuery")
+        mock_github.get_user.return_value.get_repos.assert_called_once_with(
+            affiliation="owner,collaborator,organization_member"
+        )
+
+    @patch("tools.github_tools.github")
+    def test_resolve_repository_name_rejects_ambiguous_matches(self, mock_github):
+        mock_github.get_user.return_value.get_repos.return_value = [
+            SimpleNamespace(name="DocQuery", full_name="selvkarthik/DocQuery"),
+            SimpleNamespace(name="DocQuery", full_name="company/DocQuery"),
+        ]
+
+        result = resolve_repository_name.invoke({"repository_name": "DocQuery"})
+
+        self.assertIn("More than one accessible repository", result)
+        self.assertIn("specify owner/repository", result)
+
+    @patch("tools.github_tools.github")
+    def test_directory_contents_rejects_file_path(self, mock_github):
+        mock_github.get_repo.return_value.get_contents.return_value = SimpleNamespace(
+            type="file", path="README.md"
+        )
+
+        result = get_directory_contents.invoke(
+            {"owner": "selvkarthik", "repo": "DocQuery", "path": "README.md"}
+        )
+
+        self.assertIn("is a file, not a directory", result)
+
+    def test_repository_field_rejected(self):
         response = self.client.post(
             "/ask",
             json={
@@ -46,22 +81,11 @@ class ApiTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 422)
 
-        # Extra slashes
-        response2 = self.client.post(
-            "/ask",
-            json={
-                "repository": "owner/repo/sub",
-                "question": "How does it work?",
-            },
-        )
-        self.assertEqual(response2.status_code, 422)
-
     def test_empty_question_rejected(self):
         # Completely empty string
         response = self.client.post(
             "/ask",
             json={
-                "repository": "owner/repo",
                 "question": "",
             },
         )
@@ -71,7 +95,6 @@ class ApiTests(unittest.TestCase):
         response_whitespace = self.client.post(
             "/ask",
             json={
-                "repository": "owner/repo",
                 "question": "   ",
             },
         )
@@ -83,7 +106,6 @@ class ApiTests(unittest.TestCase):
         response = self.client.post(
             "/ask",
             json={
-                "repository": "owner/repo",
                 "question": oversized,
             },
         )
@@ -96,8 +118,7 @@ class ApiTests(unittest.TestCase):
         response = self.client.post(
             "/ask",
             json={
-                "repository": "owner/repo",
-                "question": "How does this code work?",
+                "question": "How does this code work in DocQuery?",
             },
         )
 

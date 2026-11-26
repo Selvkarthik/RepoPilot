@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import logging
+import re
 from typing import Optional
 
 from fastapi import FastAPI, HTTPException, Header, Request
@@ -20,6 +21,31 @@ app = FastAPI(
     description='AI engineering assistant for GitHub repositories',
     version='0.1.0'
 )
+
+EXPLICIT_REPOSITORY_PATTERN = re.compile(
+    r"(?:https?://(?:www\.)?github\.com/)?"
+    r"(?P<repository>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?"
+    r"(?=$|[\s,.;:!?)/#])",
+    re.IGNORECASE,
+)
+
+
+def get_explicit_repositories(question: str) -> list[str]:
+    repositories = {}
+    for match in EXPLICIT_REPOSITORY_PATTERN.finditer(question):
+        repository = match.group("repository")
+        repositories.setdefault(repository.casefold(), repository)
+    return list(repositories.values())
+
+
+def get_explicit_repository(question: str) -> str | None:
+    """Return the sole owner/repository value that the user explicitly supplied."""
+    repositories = get_explicit_repositories(question)
+    return repositories[0] if len(repositories) == 1 else None
+
+
+def has_ambiguous_explicit_repository(question: str) -> bool:
+    return len(get_explicit_repositories(question)) > 1
 
 def verify_signature(
         payload : bytes,
@@ -50,24 +76,29 @@ def root():
 
 @app.post('/ask', response_model=AskResponse)
 def ask_question(request : AskRequest):
-    logger.info("Received /ask request: repository=%s", request.repository)
+    logger.info("Received /ask request: question=%s", request.question)
     try:
+        selected_repository = get_explicit_repository(request.question)
+        repository_selection = (
+            "ambiguous"
+            if has_ambiguous_explicit_repository(request.question)
+            else selected_repository or "not provided"
+        )
         message = HumanMessage(
             content=(
-                f'Repository: {request.repository}\n'
-                f'Question: {request.question}'
+                f"Selected repository: {repository_selection}\n"
+                f"Question: {request.question}"
             )
         )
         response = agent.invoke({'messages': [message]})
-        return AskResponse(
-            repository=request.repository,
-            answer=response['messages'][-1].content
-        )
+        answer = response['messages'][-1].content
+        logger.info("Answer: %s", answer)
+        return AskResponse(answer=answer)
 
     except Exception:
         logger.exception(
-            "Failed to answer question for repository=%s",
-            request.repository,
+            "Failed to answer question: %s",
+            request.question,
         )
         raise HTTPException(
             status_code=502,

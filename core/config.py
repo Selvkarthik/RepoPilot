@@ -15,7 +15,7 @@ class Settings:
 
     # LLM / OpenRouter
     OPENROUTER_API_KEY: str = ""
-    OPENROUTER_MODEL: str = "inclusionai/ling-3.0-flash-fin:free"
+    OPENROUTER_MODEL: str = "inclusionai/ling-3.2-flash:free"
 
     # PostgreSQL / pgvector
     DB_URL: str = ""
@@ -33,7 +33,7 @@ class Settings:
             GITHUB_WEBHOOK_SECRET=os.getenv("GITHUB_WEBHOOK_SECRET", ""),
             OPENROUTER_API_KEY=os.getenv("OPENROUTER_API_KEY", ""),
             OPENROUTER_MODEL=os.getenv(
-                "OPENROUTER_MODEL", "inclusionai/ling-3.0-flash-fin:free"
+                "OPENROUTER_MODEL", "openrouter/free"
             ),
             DB_URL=os.getenv("DB_URL", ""),
             REDIS_BROKER_URL=os.getenv(

@@ -33,6 +33,46 @@ def split_repository_name(repository: str):
 
 
 @tool
+def resolve_repository_name(repository_name: str) -> str:
+    """Resolve a GitHub repository's short name to its owner/repository name.
+
+    Use this when a user mentions only a repository name, such as "DocQuery",
+    rather than an owner/repository value. This returns a result only when the
+    configured GitHub user has exactly one accessible repository with that name.
+    """
+    name = repository_name.strip()
+    if not name or "/" in name:
+        return "Provide only the repository name, without an owner or slash."
+
+    try:
+        repositories = github.get_user().get_repos(
+            affiliation="owner,collaborator,organization_member"
+        )
+        matches = [
+            repository
+            for repository in repositories
+            if repository.name.casefold() == name.casefold()
+        ]
+    except Exception:
+        logger.exception("Unable to resolve repository name: %s", name)
+        return "Unable to resolve the repository name from GitHub."
+
+    if not matches:
+        return (
+            f"No accessible GitHub repository named '{name}' was found. "
+            "Ask the user to specify owner/repository."
+        )
+
+    if len(matches) > 1:
+        return (
+            f"More than one accessible repository is named '{name}'. "
+            "Ask the user to specify owner/repository."
+        )
+
+    return matches[0].full_name
+
+
+@tool
 def get_repository_info(owner:str, repo:str) -> str:
     """Get basic information about a GitHub repository."""
 
@@ -65,10 +105,15 @@ def get_repository_structure(owner:str, repo:str) -> str:
 
 @tool
 def get_directory_contents(owner:str, repo:str, path:str = "") -> str:
-    """Get directory contents"""
+    """Get directory contents. A file path is rejected with guidance."""
     try:
         repository = github.get_repo(f"{owner}/{repo}")
         contents = repository.get_contents(path)
+        if not isinstance(contents, list):
+            return (
+                f"'{path}' is a file, not a directory. "
+                "Use search_repository_code to inspect file contents."
+            )
         result = []
 
         for item in contents:
